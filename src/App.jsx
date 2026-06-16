@@ -1,526 +1,366 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { 
+  LayoutDashboard, 
+  Bookmark, 
+  BarChart2, 
+  Settings, 
+  Calendar, 
+  ChevronDown, 
+  Zap, 
+  Activity, 
+  Briefcase, 
+  Shield, 
+  MapPin, 
+  CheckCircle2,
+  Cpu,
+  Monitor,
+  Database,
+  Cloud,
+  Lock
+} from 'lucide-react';
 
-/* ═══ CONSTANTS ═══ */
-const API = 'http://localhost:5000/api/jobs';
-const DOMAINS = [
-  { id: 'ai_ml', label: 'AI / ML', emoji: '🤖' },
-  { id: 'fullstack', label: 'Fullstack', emoji: '⚡' },
-  { id: 'datascience', label: 'Data Science', emoji: '📈' },
-  { id: 'cloudcomputing', label: 'Cloud', emoji: '☁️' },
-  { id: 'cybersecurity', label: 'Security', emoji: '🔒' },
+const CATEGORIES = [
+  { id: 'ai_ml', label: 'AI / ML', icon: <Cpu size={16} /> },
+  { id: 'fullstack', label: 'Full Stack', icon: <Monitor size={16} /> },
+  { id: 'datascience', label: 'Data Science', icon: <Database size={16} /> },
+  { id: 'cloudcomputing', label: 'Cloud Computing', icon: <Cloud size={16} /> },
+  { id: 'cybersecurity', label: 'Cybersecurity', icon: <Lock size={16} /> }
 ];
-const JOB_TYPES = [
-  { key: 'fulltime', label: 'Full-Time' },
-  { key: 'parttime', label: 'Part-Time' },
-  { key: 'internship', label: 'Internship' },
-];
 
-/* ═══ HELPERS ═══ */
-function getExpBadge(title, desc) {
-  const t = ((title || '') + ' ' + (desc || '')).toLowerCase();
-  if (/\b(senior|lead|principal|staff|architect|director|head|manager)\b/.test(t))
-    return { label: 'Senior', fg: 'var(--amber)', bg: 'var(--amber-bg)' };
-  if (/\b(junior|intern|associate|trainee|entry|fresher|graduate)\b/.test(t))
-    return { label: 'Entry', fg: 'var(--green)', bg: 'var(--green-bg)' };
-  return { label: 'Mid', fg: 'var(--accent-text)', bg: 'var(--accent-bg)' };
-}
-
-function relativeTime(d) {
-  if (!d || d === 'Recent') return 'Recently';
-  try {
-    const ms = Date.now() - new Date(d).getTime();
-    const days = Math.floor(ms / 864e5);
-    if (days < 1) return 'Today';
-    if (days === 1) return '1d ago';
-    if (days < 7) return days + 'd ago';
-    if (days < 30) return Math.floor(days / 7) + 'w ago';
-    return d;
-  } catch { return d; }
-}
-
-function loadBookmarks() {
-  try { return JSON.parse(localStorage.getItem('ljp_bm') || '[]'); }
-  catch { return []; }
-}
-function persistBookmarks(ids) { localStorage.setItem('ljp_bm', JSON.stringify(ids)); }
-
-function loadTheme() {
-  try { return localStorage.getItem('ljp_theme') || 'dark'; }
-  catch { return 'dark'; }
-}
-
-/* ═══ SKELETON ═══ */
-function SkeletonCard() {
-  return (
-    <div style={{
-      background: 'var(--bg-card)', border: '2px solid var(--border-soft)',
-      borderRadius: 'var(--radius)', padding: 20,
-      display: 'flex', flexDirection: 'column', gap: 14
-    }}>
-      <div style={{ display: 'flex', gap: 12 }}>
-        <div className="skeleton" style={{ width: 44, height: 44, borderRadius: 10, flexShrink: 0 }} />
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div className="skeleton" style={{ height: 12, width: '50%', borderRadius: 4 }} />
-          <div className="skeleton" style={{ height: 16, width: '80%', borderRadius: 4 }} />
-        </div>
-      </div>
-      <div className="skeleton" style={{ height: 10, width: '90%', borderRadius: 4 }} />
-      <div className="skeleton" style={{ height: 10, width: '60%', borderRadius: 4 }} />
-      <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-        <div className="skeleton" style={{ height: 26, width: 60, borderRadius: 6 }} />
-        <div className="skeleton" style={{ height: 26, width: 80, borderRadius: 6 }} />
-      </div>
-    </div>
-  );
-}
-
-/* ═══ APP ═══ */
 export default function App() {
-  const [theme, setTheme] = useState(loadTheme);
-  const [domain, setDomain] = useState('ai_ml');
-  const [locInput, setLocInput] = useState('');
-  const [locQuery, setLocQuery] = useState('');
-  const [jobType, setJobType] = useState({ fulltime: false, parttime: false, internship: false });
+  const [selectedDomain, setSelectedDomain] = useState('ai_ml');
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [bmIds, setBmIds] = useState(loadBookmarks);
-  const [showBmOnly, setShowBmOnly] = useState(false);
 
-  // Apply theme
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('ljp_theme', theme);
-  }, [theme]);
-
-  // Fetch jobs
-  useEffect(() => {
-    const ctrl = new AbortController();
-    (async () => {
+    const fetchJobs = async () => {
       setLoading(true);
       setError(null);
       try {
-        const p = new URLSearchParams({ domain });
-        if (locQuery) p.append('location', locQuery);
-        const active = Object.entries(jobType).find(([, v]) => v);
-        if (active) p.append('job_type', active[0]);
-        const r = await axios.get(`${API}?${p}`, { signal: ctrl.signal });
-        setJobs(Array.isArray(r.data) ? r.data : []);
-      } catch (e) {
-        if (!axios.isCancel(e)) setError(e.response?.data?.error || e.message);
-      } finally { setLoading(false); }
-    })();
-    return () => ctrl.abort();
-  }, [domain, locQuery, jobType]);
+        const response = await axios.get(`http://localhost:5000/api/jobs?domain=${selectedDomain}`);
+        if (Array.isArray(response.data)) {
+          setJobs(response.data);
+        } else {
+          setJobs([]);
+          setError("Invalid response format received from server.");
+        }
+      } catch (err) {
+        console.error("Fetch error:", err);
+        setError(err.response?.data?.error || err.message || "Could not fetch job openings.");
+      } finally {
+        setLoading(false);
+      }
+    };
 
-  const applyLoc = useCallback(() => setLocQuery(locInput.trim()), [locInput]);
-
-  const toggleBm = useCallback((id) => {
-    setBmIds(prev => {
-      const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
-      persistBookmarks(next);
-      return next;
-    });
-  }, []);
-
-  const resetFilters = () => {
-    setLocInput(''); setLocQuery('');
-    setJobType({ fulltime: false, parttime: false, internship: false });
-    setShowBmOnly(false);
-  };
-
-  const toggleType = (k) => {
-    setJobType(prev => {
-      const n = { fulltime: false, parttime: false, internship: false };
-      if (!prev[k]) n[k] = true;
-      return n;
-    });
-  };
-
-  const visible = useMemo(() => {
-    if (showBmOnly) return jobs.filter(j => bmIds.includes(j.id));
-    return jobs;
-  }, [jobs, showBmOnly, bmIds]);
-
-  const activeSources = useMemo(() => {
-    const s = new Set();
-    jobs.forEach(j => { if (j.publisher) s.add(j.publisher); });
-    return [...s].slice(0, 5);
-  }, [jobs]);
-
-  /* ─── Inline Styles (Neo-Brutalist) ─── */
-  const V = {
-    r: 'var(--radius)', bm: 'var(--border-main)', bs: 'var(--border-soft)',
-    shB: 'var(--shadow-brutal)', shH: 'var(--shadow-brutal-hover)', shS: 'var(--shadow-brutal-sm)',
-  };
+    fetchJobs();
+  }, [selectedDomain]);
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-page)', color: 'var(--text-primary)', transition: 'background 0.2s' }}>
-
-      {/* ════════ HEADER ════════ */}
-      <header style={{
-        borderBottom: `2px solid ${V.bm}`, padding: '0 24px', height: 56,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        background: 'var(--bg-card)', position: 'sticky', top: 0, zIndex: 100
-      }}>
-        {/* Logo */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{
-            width: 32, height: 32, borderRadius: 8, border: `2px solid ${V.bm}`,
-            background: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: '#fff', fontWeight: 800, fontSize: 14, boxShadow: V.shS
-          }}>LJ</div>
-          <span style={{ fontWeight: 800, fontSize: 16, letterSpacing: '-0.02em' }}>
-            LiveJobs Pro <span style={{ fontSize: 10 }}>↗</span>
-          </span>
+    <div className="flex w-full min-h-screen bg-[#F3F4F6] text-[#111317] font-sans">
+      
+      {/* 2. Left Sidebar (Dark Neo-Brutalism) */}
+      <aside className="w-[250px] h-screen sticky top-0 bg-[#111317] border-r border-white/5 p-6 flex flex-col">
+        {/* Logo Area */}
+        <div className="flex items-center gap-3 mb-8">
+          <div className="w-10 h-10 bg-blue-500 rounded-[8px] flex items-center justify-center text-white font-black text-lg">
+            LJ
+          </div>
+          <h1 className="text-white text-[18px] font-extrabold tracking-tight">LiveJobs Pro</h1>
         </div>
 
-        {/* Domain Pills — center */}
-        <nav style={{ display: 'flex', gap: 4 }}>
-          {DOMAINS.map(d => {
-            const active = domain === d.id;
-            return (
-              <button key={d.id} onClick={() => setDomain(d.id)} style={{
-                padding: '6px 16px', fontSize: 13, fontWeight: 600, borderRadius: 8,
-                border: `2px solid ${V.bm}`, cursor: 'pointer', transition: 'all 0.12s',
-                background: active ? 'var(--bg-pill-active)' : 'var(--bg-pill-idle)',
-                color: active ? 'var(--text-pill-active)' : 'var(--text-pill-idle)',
-                boxShadow: active ? V.shS : 'none',
-                transform: active ? 'translate(-1px, -1px)' : 'none'
-              }}>
-                {d.emoji} {d.label}
-              </button>
-            );
-          })}
+        {/* Navigation Menu */}
+        <nav className="flex flex-col gap-1.5">
+          <button className="flex items-center gap-3 px-4 py-[11px] rounded-xl text-[13.5px] font-semibold bg-white text-[#111317] shadow-[0_4px_12px_rgba(0,0,0,0.05)] transition-all">
+            <LayoutDashboard size={18} />
+            <span className="flex-1 text-left">Dashboard</span>
+            <span className="bg-[#C4F135] text-[#111317] text-[10px] font-bold px-[7px] py-[2px] rounded-md tracking-wider">LIVE</span>
+          </button>
+          
+          <button className="flex items-center gap-3 px-4 py-[11px] rounded-xl text-[13.5px] font-semibold text-[#9CA3AF] bg-transparent hover:bg-white/5 hover:text-[#F3F4F6] transition-all">
+            <Bookmark size={18} />
+            <span className="flex-1 text-left">Saved Jobs</span>
+          </button>
+          
+          <button className="flex items-center gap-3 px-4 py-[11px] rounded-xl text-[13.5px] font-semibold text-[#9CA3AF] bg-transparent hover:bg-white/5 hover:text-[#F3F4F6] transition-all">
+            <BarChart2 size={18} />
+            <span className="flex-1 text-left">Analytics</span>
+          </button>
+
+          <button className="flex items-center gap-3 px-4 py-[11px] rounded-xl text-[13.5px] font-semibold text-[#9CA3AF] bg-transparent hover:bg-white/5 hover:text-[#F3F4F6] transition-all">
+            <Settings size={18} />
+            <span className="flex-1 text-left">Settings</span>
+          </button>
         </nav>
 
-        {/* Right controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {/* Theme toggle */}
-          <button onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')} style={{
-            width: 36, height: 36, borderRadius: 8, border: `2px solid ${V.bm}`,
-            background: 'var(--bg-card)', cursor: 'pointer', fontSize: 16,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: V.shS, transition: 'all 0.12s'
-          }} title="Toggle theme">
-            {theme === 'dark' ? '☀️' : '🌙'}
-          </button>
-
-          {/* Bookmark toggle */}
-          <button onClick={() => setShowBmOnly(p => !p)} style={{
-            padding: '6px 14px', fontSize: 12, fontWeight: 700, borderRadius: 8,
-            border: `2px solid ${showBmOnly ? 'var(--amber)' : V.bm}`,
-            background: showBmOnly ? 'var(--amber-bg)' : 'var(--bg-card)',
-            color: showBmOnly ? 'var(--amber)' : 'var(--text-primary)',
-            cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6,
-            boxShadow: V.shS, transition: 'all 0.12s'
-          }}>
-            {showBmOnly ? '★' : '☆'} Saved ({bmIds.length})
+        {/* Pro Upgrade Banner */}
+        <div className="mt-auto bg-[#C4F135] p-4 rounded-2xl flex flex-col gap-2">
+          <h3 className="text-[13.5px] font-extrabold text-[#111317] uppercase tracking-tight">UPGRADE TO PRO</h3>
+          <p className="text-[#111317]/70 text-[11px] font-medium leading-tight mb-1">
+            Get unlimited AI resume reviews and priority job alerts.
+          </p>
+          <button className="bg-[#111317] text-[#C4F135] text-[12px] font-bold py-2 rounded-lg hover:opacity-90 transition-opacity">
+            Upgrade Now
           </button>
         </div>
-      </header>
+      </aside>
 
-      {/* ════════ KPI ROW ════════ */}
-      <div style={{ padding: '16px 24px 0', display: 'flex', gap: 12 }}>
-        {/* KPI 1 */}
-        <div style={{
-          flex: 1, padding: '16px 20px', background: 'var(--bg-kpi)',
-          border: `2px solid ${V.bm}`, borderRadius: V.r, boxShadow: V.shB
-        }}>
-          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 6 }}>Active Roles Tracked</div>
-          <div style={{ fontSize: 32, fontWeight: 800, lineHeight: 1, color: 'var(--text-primary)' }}>{loading ? '—' : visible.length}</div>
-        </div>
-        {/* KPI 2 */}
-        <div style={{
-          flex: 1, padding: '16px 20px', background: 'var(--bg-kpi)',
-          border: `2px solid ${V.bm}`, borderRadius: V.r, boxShadow: V.shB
-        }}>
-          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 6 }}>Saved Openings</div>
-          <div style={{ fontSize: 32, fontWeight: 800, lineHeight: 1, color: 'var(--amber)' }}>{bmIds.length}</div>
-        </div>
-        {/* KPI 3 */}
-        <div style={{
-          flex: 2, padding: '16px 20px', background: 'var(--bg-kpi)',
-          border: `2px solid ${V.bm}`, borderRadius: V.r, boxShadow: V.shB
-        }}>
-          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 8 }}>Aggregated Sources</div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {(activeSources.length > 0 ? activeSources : ['LinkedIn', 'Naukri', 'Indeed']).map((src, i) => (
-              <span key={i} style={{
-                padding: '3px 10px', fontSize: 11, fontWeight: 600, borderRadius: 6,
-                border: `1.5px solid ${V.bs}`, background: 'var(--bg-badge)', color: 'var(--text-secondary)'
-              }}>{src}</span>
-            ))}
+      {/* Main Content Area */}
+      <main className="flex-1 overflow-y-auto relative pb-20">
+        
+        {/* 8. Data Fetching / Loader Overlay */}
+        {loading && (
+          <div className="fixed top-0 left-[250px] right-0 bottom-0 bg-white/40 backdrop-blur-[4px] z-[9999] flex flex-col items-center justify-center">
+            <div className="w-[50px] h-[50px] border-4 border-[#7C3AED]/20 border-t-[#7C3AED] rounded-full animate-spin mb-4"></div>
+            <p className="text-[#111317] font-bold text-sm">Aggregating live jobs...</p>
           </div>
-        </div>
-      </div>
+        )}
 
-      {/* ════════ BODY ════════ */}
-      <div style={{ display: 'flex', flex: 1 }}>
-
-        {/* ════ SIDEBAR ════ */}
-        <aside style={{
-          width: 260, borderRight: `2px solid ${V.bm}`, padding: '20px 16px',
-          background: 'var(--bg-sidebar)', flexShrink: 0, position: 'sticky',
-          top: 56, height: 'calc(100vh - 56px)', overflowY: 'auto',
-          display: 'flex', flexDirection: 'column', gap: 24
-        }}>
-          {/* Location */}
+        {/* 3. Top Header & Glass Action Buttons */}
+        <header className="flex justify-between items-end px-8 pt-6">
           <div>
-            <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', display: 'block', marginBottom: 8 }}>Location</label>
-            <input
-              type="text" placeholder="e.g. Remote, Bengaluru"
-              value={locInput} onChange={e => setLocInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && applyLoc()} onBlur={applyLoc}
-              style={{
-                width: '100%', padding: '9px 12px', fontSize: 13, borderRadius: 8,
-                border: `2px solid ${V.bm}`, background: 'var(--bg-input)',
-                color: 'var(--text-primary)', outline: 'none', boxShadow: V.shS,
-                transition: 'box-shadow 0.12s'
-              }}
-              onFocus={e => e.target.style.boxShadow = V.shB}
-            />
-            {locQuery && (
-              <div style={{ marginTop: 6, fontSize: 11, color: 'var(--accent-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                📍 {locQuery}
-                <span style={{ cursor: 'pointer', color: 'var(--text-muted)' }}
-                  onClick={() => { setLocInput(''); setLocQuery(''); }}>✕</span>
-              </div>
-            )}
+            <h2 className="text-[28px] font-black tracking-[-0.03em] text-[#111317] leading-tight">Jobs Dashboard</h2>
+            <p className="text-[13px] text-[#6B7280] font-medium mt-1">Take control of your job search today!</p>
           </div>
+          
+          <div className="flex gap-2.5">
+            <button className="flex items-center gap-2 bg-white border border-black/5 rounded-[10px] px-[14px] py-[8px] shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:-translate-y-[1px] hover:shadow-[0_4px_12px_rgba(0,0,0,0.05)] transition-all text-[13px] font-semibold text-[#111317]">
+              <Calendar size={16} className="text-[#6B7280]" />
+              15 June, 2026
+            </button>
+            <button className="flex items-center gap-2 bg-white border border-black/5 rounded-[10px] px-[14px] py-[8px] shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:-translate-y-[1px] hover:shadow-[0_4px_12px_rgba(0,0,0,0.05)] transition-all text-[13px] font-semibold text-[#111317]">
+              Today
+              <ChevronDown size={16} className="text-[#6B7280]" />
+            </button>
+          </div>
+        </header>
 
-          {/* Employment Type */}
-          <div>
-            <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', display: 'block', marginBottom: 8 }}>Employment Type</label>
-            {JOB_TYPES.map(t => {
-              const on = jobType[t.key];
+        {/* 4. Domain Navigation Pills */}
+        <section className="px-8 pt-5 overflow-x-auto no-scrollbar">
+          <div className="inline-flex gap-3 p-2 bg-white rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] border border-black/5">
+            {CATEGORIES.map((cat) => {
+              const isActive = selectedDomain === cat.id;
               return (
-                <div key={t.key} onClick={() => toggleType(t.key)} style={{
-                  display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
-                  borderRadius: 8, cursor: 'pointer', marginBottom: 4,
-                  border: `2px solid ${on ? 'var(--accent)' : 'var(--border-soft)'}`,
-                  background: on ? 'var(--accent-bg)' : 'transparent',
-                  transition: 'all 0.12s', fontSize: 13, fontWeight: 500,
-                  color: 'var(--text-primary)'
-                }}>
-                  <div style={{
-                    width: 18, height: 18, borderRadius: 5,
-                    border: `2px solid ${on ? 'var(--accent)' : V.bm}`,
-                    background: on ? 'var(--accent)' : 'transparent',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: '#fff', fontSize: 11, fontWeight: 800, flexShrink: 0
-                  }}>{on ? '✓' : ''}</div>
-                  {t.label}
-                </div>
+                <button
+                  key={cat.id}
+                  onClick={() => setSelectedDomain(cat.id)}
+                  className={`flex items-center gap-2 px-5 py-2.5 text-[14px] font-bold rounded-xl transition-all whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#7C3AED]/10 border border-[#7C3AED] text-[#7C3AED] shadow-[0_4px_12px_rgba(124,58,237,0.15)]'
+                      : 'bg-transparent border border-transparent text-[#6B7280] hover:bg-black/5 hover:text-[#111317]'
+                  }`}
+                >
+                  {cat.icon}
+                  {cat.label}
+                </button>
               );
             })}
           </div>
+        </section>
 
-          {/* Results Count */}
-          <div>
-            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 6 }}>Results</div>
-            <div style={{ fontSize: 36, fontWeight: 800, lineHeight: 1, color: 'var(--text-primary)' }}>
-              {loading ? '—' : visible.length}
+        {/* 5. KPI Metrics Row */}
+        <section className="flex flex-col md:flex-row gap-4 px-8 pt-5">
+          {/* Card 1: Active Roles */}
+          <div className="flex-1 bg-white rounded-[20px] p-6 relative overflow-hidden shadow-[0_8px_30px_rgba(0,0,0,0.04)] border border-[#60A5FA]/30" style={{ background: 'linear-gradient(180deg, #fff 0%, rgba(96,165,250,0.05) 100%)' }}>
+            <div className="absolute top-6 right-6 w-12 h-12 rounded-2xl shadow-[0_8px_20px_rgba(0,0,0,0.08)] bg-white flex items-center justify-center">
+              <Zap className="text-[#3B82F6]" size={24} />
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-              {showBmOnly ? 'bookmarked' : 'positions found'}
+            <h4 className="text-[12px] font-extrabold uppercase text-[#6B7280] tracking-wider mb-2">Active Roles</h4>
+            <div className="text-[48px] font-black text-[#3B82F6] leading-none mb-2">4</div>
+            <p className="text-[12px] font-semibold text-[#10B981]">↑ 12% <span className="text-[#6B7280] font-medium">vs last week</span></p>
+            
+            {/* Sparkline Mock */}
+            <div className="absolute bottom-5 right-5 w-24 h-10">
+              <svg viewBox="0 0 100 40" className="w-full h-full overflow-visible">
+                <path d="M0,30 Q20,30 30,20 T60,15 T90,5" fill="none" stroke="#3B82F6" strokeWidth="3" strokeLinecap="round" />
+                <circle cx="90" cy="5" r="4" fill="#3B82F6" className="shadow-lg" />
+              </svg>
             </div>
           </div>
 
-          {/* Reset */}
-          <button onClick={resetFilters} style={{
-            padding: '10px 14px', fontSize: 12, fontWeight: 700, borderRadius: 8,
-            border: `2px solid ${V.bm}`, background: 'var(--bg-card)',
-            color: 'var(--text-primary)', cursor: 'pointer', boxShadow: V.shS,
-            transition: 'all 0.12s', textAlign: 'center', width: '100%'
-          }}
-          onMouseEnter={e => { e.target.style.boxShadow = V.shB; e.target.style.transform = 'translate(-2px,-2px)'; }}
-          onMouseLeave={e => { e.target.style.boxShadow = V.shS; e.target.style.transform = 'none'; }}
-          >
-            Reset All Filters
-          </button>
-        </aside>
-
-        {/* ════ MAIN GRID ════ */}
-        <main style={{ flex: 1, padding: '20px 24px', overflowY: 'auto' }}>
-
-          {/* Status line */}
-          <div style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            marginBottom: 14, fontSize: 13, color: 'var(--text-muted)'
-          }}>
-            <span>{loading ? 'Searching…' : `${visible.length} openings`}</span>
-            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              {DOMAINS.find(d => d.id === domain)?.label}{locQuery ? ` · ${locQuery}` : ''}
-            </span>
+          {/* Card 2: Saved Openings */}
+          <div className="flex-1 bg-white rounded-[20px] p-6 relative overflow-hidden shadow-[0_8px_30px_rgba(0,0,0,0.04)] border border-[#FB923C]/30" style={{ background: 'linear-gradient(180deg, #fff 0%, rgba(251,146,60,0.05) 100%)' }}>
+            <div className="absolute top-6 right-6 w-12 h-12 rounded-2xl shadow-[0_8px_20px_rgba(0,0,0,0.08)] bg-white flex items-center justify-center">
+              <Bookmark className="text-[#F97316]" size={24} />
+            </div>
+            <h4 className="text-[12px] font-extrabold uppercase text-[#6B7280] tracking-wider mb-2">Saved Openings</h4>
+            <div className="text-[48px] font-black text-[#F97316] leading-none mb-2">1</div>
+            <p className="text-[12px] font-semibold text-[#6B7280]">Saved for later review</p>
           </div>
 
-          {/* Loading */}
-          {loading && (
-            <div style={{
-              display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12
-            }}>
-              {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
+          {/* Card 3: Wellness Match Index */}
+          <div className="flex-1 bg-white rounded-[20px] p-6 relative overflow-hidden shadow-[0_8px_30px_rgba(0,0,0,0.04)] border border-[#34D399]/30" style={{ background: 'linear-gradient(180deg, #fff 0%, rgba(52,211,153,0.05) 100%)' }}>
+            <div className="absolute top-6 right-6 w-12 h-12 rounded-2xl shadow-[0_8px_20px_rgba(0,0,0,0.08)] bg-white flex items-center justify-center">
+              <Activity className="text-[#10B981]" size={24} />
             </div>
-          )}
-
-          {/* Error */}
-          {!loading && error && (
-            <div style={{
-              background: 'var(--red-bg)', border: `2px solid var(--red)`, borderRadius: V.r,
-              padding: 28, textAlign: 'center', maxWidth: 440, margin: '40px auto', boxShadow: V.shB
-            }}>
-              <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--red)', marginBottom: 8 }}>Connection Failed</div>
-              <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16 }}>{error}</div>
-              <button onClick={() => setDomain(domain)} style={{
-                padding: '8px 20px', fontWeight: 700, fontSize: 12, borderRadius: 8,
-                border: `2px solid ${V.bm}`, background: 'var(--bg-card)',
-                color: 'var(--text-primary)', cursor: 'pointer', boxShadow: V.shS
-              }}>Retry</button>
-            </div>
-          )}
-
-          {/* Empty */}
-          {!loading && !error && visible.length === 0 && (
-            <div style={{
-              textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)'
-            }}>
-              <div style={{ fontSize: 36, marginBottom: 12 }}>{showBmOnly ? '☆' : '🔍'}</div>
-              <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-secondary)', marginBottom: 6 }}>
-                {showBmOnly ? 'No saved jobs yet' : 'No results'}
-              </div>
-              <div style={{ fontSize: 13 }}>
-                {showBmOnly ? 'Bookmark jobs by clicking the star icon.' : 'Try adjusting your filters or domain.'}
-              </div>
-            </div>
-          )}
-
-          {/* Job Grid */}
-          {!loading && !error && visible.length > 0 && (
-            <div style={{
-              display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12
-            }}>
-              {visible.map(job => (
-                <JobCard key={job.id} job={job} V={V}
-                  saved={bmIds.includes(job.id)}
-                  onToggle={() => toggleBm(job.id)} />
+            <h4 className="text-[12px] font-extrabold uppercase text-[#6B7280] tracking-wider mb-2">Wellness Match</h4>
+            <div className="text-[48px] font-black text-[#10B981] leading-none mb-2">92%</div>
+            <p className="text-[12px] font-semibold text-[#6B7280]">Based on your preferences</p>
+            
+            {/* Dot Matrix Decorator */}
+            <div className="absolute bottom-5 right-5 grid grid-cols-5 gap-1">
+              {[...Array(25)].map((_, i) => (
+                <div key={i} className={`w-1.5 h-1.5 rounded-full ${i % 3 === 0 || i % 7 === 0 ? 'bg-[#10B981]' : 'bg-[#30D158]/15'}`} />
               ))}
             </div>
-          )}
-        </main>
-      </div>
-    </div>
-  );
-}
-
-/* ═══ JOB CARD ═══ */
-function JobCard({ job, V, saved, onToggle }) {
-  const [hov, setHov] = useState(false);
-  const xp = getExpBadge(job.title, job.descriptionSnippet);
-
-  return (
-    <article
-      onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
-      style={{
-        background: 'var(--bg-card)',
-        border: `2px solid ${hov ? 'var(--accent)' : 'var(--border-card)'}`,
-        borderRadius: 'var(--radius)', padding: '18px 20px',
-        display: 'flex', flexDirection: 'column', gap: 12,
-        boxShadow: hov ? 'var(--shadow-brutal-hover)' : 'var(--shadow-brutal)',
-        transform: hov ? 'translate(-2px, -2px)' : 'none',
-        transition: 'all 0.15s ease', cursor: 'default'
-      }}
-    >
-      {/* Header row */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
-          {job.logo ? (
-            <img src={job.logo} alt="" style={{
-              width: 40, height: 40, borderRadius: 10, objectFit: 'contain',
-              border: `2px solid var(--border-soft)`, background: '#fff', padding: 2, flexShrink: 0
-            }} onError={e => { e.target.style.display = 'none'; }} />
-          ) : (
-            <div style={{
-              width: 40, height: 40, borderRadius: 10, border: `2px solid ${V.bm}`,
-              background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 16, fontWeight: 800, color: 'var(--accent)', flexShrink: 0
-            }}>{(job.company || 'C')[0]}</div>
-          )}
-          <div style={{ minWidth: 0 }}>
-            <div style={{
-              fontSize: 11, fontWeight: 600, color: 'var(--text-muted)',
-              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              textTransform: 'uppercase', letterSpacing: '0.03em'
-            }}>{job.company}</div>
-            <div style={{
-              fontSize: 14, fontWeight: 700, color: 'var(--text-primary)',
-              lineHeight: 1.3, marginTop: 2,
-              display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden'
-            }}>{job.title}</div>
           </div>
-        </div>
+        </section>
 
-        {/* Bookmark star */}
-        <button onClick={(e) => { e.stopPropagation(); onToggle(); }} style={{
-          width: 32, height: 32, borderRadius: 8, border: `2px solid ${saved ? 'var(--amber)' : 'var(--border-soft)'}`,
-          background: saved ? 'var(--amber-bg)' : 'transparent',
-          color: saved ? 'var(--amber)' : 'var(--text-muted)',
-          cursor: 'pointer', fontSize: 15, display: 'flex', alignItems: 'center',
-          justifyContent: 'center', flexShrink: 0, transition: 'all 0.12s'
-        }}>{saved ? '★' : '☆'}</button>
-      </div>
+        {/* 6. Job Statistics Overview */}
+        <section className="px-8 pt-5">
+          <div className="rounded-[24px] p-8 border border-[#7C3AED]/20 shadow-[0_12px_40px_rgba(124,58,237,0.08)]" style={{ background: 'linear-gradient(180deg, #ffffff 0%, rgba(124, 58, 237, 0.03) 100%)' }}>
+            
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-[13px] font-extrabold uppercase text-[#7C3AED] tracking-wider">Job Statistics Overview</h3>
+              <button className="flex items-center gap-1.5 bg-white border border-black/5 rounded-lg px-3 py-1.5 shadow-sm text-[12px] font-bold text-[#111317]">
+                Monthly <ChevronDown size={14} className="text-[#6B7280]" />
+              </button>
+            </div>
 
-      {/* Snippet */}
-      {job.descriptionSnippet && (
-        <div style={{
-          fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.55,
-          display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden'
-        }}>{job.descriptionSnippet}</div>
-      )}
+            <div className="flex flex-wrap gap-4 mb-8">
+              <div className="bg-white rounded-xl py-4 px-5 shadow-sm border border-black/5 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-[10px] bg-[#10B981] flex items-center justify-center">
+                  <Briefcase className="text-white" size={20} />
+                </div>
+                <span className="text-[14px] font-bold text-[#111317]">2.6k Aggregated Jobs</span>
+              </div>
+              <div className="bg-white rounded-xl py-4 px-5 shadow-sm border border-black/5 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-[10px] bg-[#8B5CF6] flex items-center justify-center">
+                  <Shield className="text-white" size={20} />
+                </div>
+                <span className="text-[14px] font-bold text-[#111317]">1.2k Verified Posts</span>
+              </div>
+              <div className="bg-white rounded-xl py-4 px-5 shadow-sm border border-black/5 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-[10px] bg-[#3B82F6] flex items-center justify-center">
+                  <Bookmark className="text-white" size={20} />
+                </div>
+                <span className="text-[14px] font-bold text-[#111317]">500 Saved Reviews</span>
+              </div>
+            </div>
 
-      {/* Meta */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12, color: 'var(--text-secondary)', alignItems: 'center' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" /><circle cx="12" cy="10" r="3" /></svg>
-          {job.location}
-        </span>
-        <span style={{ color: 'var(--border-soft)' }}>·</span>
-        <span>{relativeTime(job.postedAt)}</span>
-      </div>
+            {/* Stacked Bar Chart */}
+            <div className="relative h-[200px] flex items-end justify-between px-2 w-full max-w-3xl">
+              {/* Grid Lines */}
+              <div className="absolute inset-0 flex flex-col justify-between pointer-events-none z-0">
+                <div className="border-t border-dashed border-black/10 w-full h-0"></div>
+                <div className="border-t border-dashed border-black/10 w-full h-0"></div>
+                <div className="border-t border-dashed border-black/10 w-full h-0"></div>
+                <div className="border-t border-dashed border-black/10 w-full h-0"></div>
+              </div>
 
-      {/* Badges + Apply */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
-        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-          <span style={{
-            padding: '3px 9px', borderRadius: 6, fontSize: 11, fontWeight: 700,
-            color: xp.fg, background: xp.bg, border: `1.5px solid ${xp.fg}20`
-          }}>{xp.label}</span>
-          {job.employmentType && (
-            <span style={{
-              padding: '3px 9px', borderRadius: 6, fontSize: 11, fontWeight: 600,
-              color: 'var(--text-secondary)', background: 'var(--bg-badge)',
-              border: '1.5px solid var(--border-soft)'
-            }}>{job.employmentType}</span>
+              {/* Bar Columns */}
+              {['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((month, idx) => {
+                // Generate some pseudo-random heights for visual effect based on index
+                const h1 = 20 + (idx * 5) % 30;
+                const h2 = 30 + (idx * 12) % 40;
+                const h3 = 40 + (idx * 7) % 50;
+
+                return (
+                  <div key={month} className="relative z-10 flex flex-col items-center gap-2 group">
+                    <div className="flex flex-col justify-end gap-1 h-full w-[40px]">
+                      <div className="w-full rounded-md transition-all group-hover:brightness-110" style={{ height: `${h1}px`, background: 'linear-gradient(180deg, #84CC16 0%, #65A30D 100%)' }}></div>
+                      <div className="w-full rounded-md transition-all group-hover:brightness-110" style={{ height: `${h2}px`, background: 'linear-gradient(180deg, #A855F7 0%, #7E22CE 100%)' }}></div>
+                      <div className="w-full rounded-md transition-all group-hover:brightness-110" style={{ height: `${h3}px`, background: 'linear-gradient(180deg, #60A5FA 0%, #2563EB 100%)' }}></div>
+                    </div>
+                    <span className="text-[12px] font-semibold text-[#6B7280]">{month}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* 7. The Job Listing Grid */}
+        <section className="px-8 pt-8 pb-12">
+          {!loading && error && (
+            <div className="bg-red-50 text-red-600 p-6 rounded-2xl border border-red-100 mb-6 font-semibold">
+              {error}
+            </div>
           )}
-          <span style={{
-            padding: '3px 9px', borderRadius: 6, fontSize: 11, fontWeight: 600,
-            color: 'var(--text-muted)', background: 'var(--bg-badge)',
-            border: '1.5px solid var(--border-soft)'
-          }}>via {job.publisher}</span>
-        </div>
-        <a href={job.applyLink} target="_blank" rel="noopener noreferrer"
-          style={{
-            padding: '7px 14px', fontSize: 12, fontWeight: 700, borderRadius: 8,
-            border: `2px solid ${V.bm}`, background: 'var(--bg-pill-active)',
-            color: 'var(--text-pill-active)', textDecoration: 'none',
-            display: 'inline-flex', alignItems: 'center', gap: 4,
-            boxShadow: V.shS, transition: 'all 0.12s', flexShrink: 0
-          }}
-          onMouseEnter={e => { e.target.style.boxShadow = V.shB; e.target.style.transform = 'translate(-2px,-2px)'; }}
-          onMouseLeave={e => { e.target.style.boxShadow = V.shS; e.target.style.transform = 'none'; }}
-        >Apply <span style={{ fontSize: 11 }}>↗</span></a>
-      </div>
-    </article>
+
+          {!loading && !error && jobs.length === 0 && (
+            <div className="bg-white p-12 rounded-2xl text-center shadow-sm border border-black/5">
+              <h3 className="text-xl font-bold text-[#111317]">No Verified Postings</h3>
+              <p className="text-[#6B7280] mt-2">Currently no active postings for this domain passed our filters.</p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 pt-4">
+            {jobs.map((job) => (
+              <div 
+                key={job.id}
+                className="bg-white rounded-[20px] p-6 relative shadow-[0_4px_20px_rgba(0,0,0,0.03)] border border-black/5 hover:-translate-y-1 hover:shadow-[0_12px_30px_rgba(0,0,0,0.08)] transition-all duration-300 flex flex-col justify-between"
+              >
+                {/* Top Header Area */}
+                <div className="relative mb-5">
+                  <div className="flex items-start gap-4">
+                    <div className="w-12 h-12 bg-white rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.08)] p-1.5 flex items-center justify-center mt-[-12px] shrink-0 border border-black/5">
+                      <img 
+                        src={job.logo} 
+                        alt={`${job.company} logo`}
+                        onError={(e) => {
+                          e.target.onerror = null;
+                          e.target.src = 'https://cdn-icons-png.flaticon.com/512/2930/2930225.png';
+                        }}
+                        className="w-full h-full object-contain rounded-md"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[13.5px] font-bold text-[#4B5563] truncate max-w-[120px]">{job.company}</span>
+                        <div className="bg-[#10B981]/10 text-[#10B981] flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide">
+                          <CheckCircle2 size={10} /> Verified
+                        </div>
+                      </div>
+                      <h3 className="text-[18px] font-extrabold text-[#111317] leading-[1.3] mt-1 line-clamp-2">{job.title}</h3>
+                    </div>
+                  </div>
+
+                  <button className="absolute top-0 right-0 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-[0_2px_8px_rgba(0,0,0,0.06)] hover:bg-gray-50 transition-colors border border-black/5 text-[#6B7280] hover:text-[#111317]">
+                    <Bookmark size={15} />
+                  </button>
+                </div>
+
+                {/* Job Info */}
+                <div className="mb-5">
+                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#6B7280] mb-3">
+                    <MapPin size={14} className="text-[#9CA3AF]" />
+                    <span className="truncate">{job.location}</span>
+                  </div>
+                  <p className="text-[13px] text-[#4B5563] leading-[1.5] line-clamp-3 mb-4">
+                    Join {job.company} as a {job.title} and work on cutting edge projects in the {selectedDomain} space. We're looking for passionate individuals ready to make an impact.
+                  </p>
+
+                  {/* Tags */}
+                  <div className="flex flex-wrap gap-2">
+                    <span className="bg-[#F97316]/10 text-[#F97316] px-[10px] py-[4px] rounded-lg text-[11px] font-bold">Full-time</span>
+                    <span className="bg-[#3B82F6]/10 text-[#3B82F6] px-[10px] py-[4px] rounded-lg text-[11px] font-bold">Mid-Senior</span>
+                    <span className="bg-[#8B5CF6]/10 text-[#8B5CF6] px-[10px] py-[4px] rounded-lg text-[11px] font-bold">{job.publisher}</span>
+                  </div>
+                </div>
+
+                {/* Footer */}
+                <div className="flex items-center justify-between border-t border-dashed border-black/10 pt-4 mt-auto">
+                  <span className="text-[11.5px] font-semibold text-[#9CA3AF]">
+                    Posted {job.postedAt === 'Recent' ? '2 days ago' : job.postedAt}
+                  </span>
+                  
+                  <a
+                    href={job.applyLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="bg-[linear-gradient(135deg,#60A5FA,#D8B4FE)] text-[#000] text-[13px] font-extrabold px-[18px] py-[10px] rounded-xl hover:shadow-[0_4px_14px_rgba(216,180,254,0.4)] transition-all flex items-center gap-1"
+                  >
+                    Apply <span className="text-[15px] leading-none mb-[1px]">→</span>
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+      </main>
+    </div>
   );
 }

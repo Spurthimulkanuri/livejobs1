@@ -33,7 +33,7 @@ const getMockJobs = (domain) => {
       logo: 'https://cdn-icons-png.flaticon.com/512/2930/2930225.png',
       location: 'Bangalore, India',
       publisher: 'LinkedIn',
-      applyLink: 'https://linkedin.com/jobs',
+      applyLink: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(cleanTitle)}`,
       postedAt: new Date().toLocaleDateString()
     },
     {
@@ -43,7 +43,7 @@ const getMockJobs = (domain) => {
       logo: 'https://cdn-icons-png.flaticon.com/512/2930/2930225.png',
       location: 'Remote',
       publisher: 'Indeed',
-      applyLink: 'https://indeed.com',
+      applyLink: `https://in.indeed.com/jobs?q=${encodeURIComponent(cleanTitle)}`,
       postedAt: new Date().toLocaleDateString()
     },
     {
@@ -53,7 +53,7 @@ const getMockJobs = (domain) => {
       logo: 'https://cdn-icons-png.flaticon.com/512/2930/2930225.png',
       location: 'Hyderabad, India',
       publisher: 'Naukri',
-      applyLink: 'https://naukri.com',
+      applyLink: `https://www.naukri.com/${cleanTitle.toLowerCase().replace(/\s+/g, '-')}-jobs`,
       postedAt: 'Recent'
     },
     {
@@ -63,7 +63,7 @@ const getMockJobs = (domain) => {
       logo: 'https://cdn-icons-png.flaticon.com/512/2930/2930225.png',
       location: 'Pune, India',
       publisher: 'Glassdoor',
-      applyLink: 'https://glassdoor.com',
+      applyLink: `https://www.glassdoor.co.in/Job/india-${cleanTitle.toLowerCase().replace(/\s+/g, '-')}-jobs-SRCH_IL.0,5_IN115.htm`,
       postedAt: 'Recent'
     }
   ];
@@ -136,6 +136,29 @@ app.get('/api/jobs', async (req, res) => {
         location = 'Remote';
       }
 
+      let directApplyLink = job.job_apply_link || '#';
+      
+      // Attempt to extract a direct apply link from apply_options
+      if (job.apply_options && Array.isArray(job.apply_options) && job.apply_options.length > 0) {
+        const preferredBoards = ['linkedin', 'indeed', 'glassdoor', 'naukri', 'foundit', 'shine'];
+        let bestOption = null;
+
+        for (const option of job.apply_options) {
+          const pubName = (option.publisher || '').toLowerCase();
+          if (preferredBoards.some(board => pubName.includes(board))) {
+            bestOption = option.apply_link;
+            break;
+          }
+        }
+        
+        if (bestOption) {
+          directApplyLink = bestOption;
+        } else {
+          // fallback to first apply option
+          directApplyLink = job.apply_options[0].apply_link || directApplyLink;
+        }
+      }
+
       return {
         id: job.job_id || `job-${Date.now()}-${Math.random()}`,
         title: job.job_title || 'Software Engineer',
@@ -143,7 +166,7 @@ app.get('/api/jobs', async (req, res) => {
         logo: job.employer_logo || 'https://cdn-icons-png.flaticon.com/512/2930/2930225.png',
         location: location,
         publisher: job.job_publisher || 'Verified Source', 
-        applyLink: job.job_apply_link || '#',
+        applyLink: directApplyLink,
         postedAt: job.job_posted_at_datetime_utc ? new Date(job.job_posted_at_datetime_utc).toLocaleDateString() : 'Recent'
       };
     };
